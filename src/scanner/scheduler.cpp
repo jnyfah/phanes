@@ -7,7 +7,7 @@ module;
 #include <thread>
 #include <vector>
 
-module builder:scheduler;
+module scanner:scheduler;
 
 import phanes_deque;
 

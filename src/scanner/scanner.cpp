@@ -9,7 +9,7 @@ module;
 #include <thread>
 #include <vector>
 
-module builder;
+module scanner;
 
 import :scheduler;
 

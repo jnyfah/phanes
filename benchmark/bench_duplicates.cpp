@@ -10,7 +10,7 @@
 #include <vector>
 
 import core;
-import builder;
+import scanner;
 import analyzer;
 import phanes_io;
 

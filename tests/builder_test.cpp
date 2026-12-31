@@ -15,7 +15,7 @@
 #endif
 
 import core;
-import builder;
+import scanner;
 import analyzer;
 
 namespace fs = std::filesystem;
@@ -188,7 +188,7 @@ TEST(BuildTree, SymlinkIsMarkedAndNotSized)
     EXPECT_EQ(real->size, 10u);
 
     EXPECT_TRUE(sym->is_symlink);
-    EXPECT_EQ(sym->size, 0u); // builder skips file_size() for symlinks
+    EXPECT_EQ(sym->size, 0u); // scanner skips file_size() for symlinks
 }
 
 // ============================================================
