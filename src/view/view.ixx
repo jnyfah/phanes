@@ -10,7 +10,7 @@ import analyzer;
 import core;
 
 export auto format_size(std::uint64_t bytes) -> std::string;
-export auto format_duration(std::chrono::seconds total) -> std::string;
+export auto format_duration(std::chrono::steady_clock::duration total) -> std::string;
 export void print_summary(std::ostream& os, const SummaryReport& report, const DirectoryTree& tree);
 export void print_largest_files(std::ostream& os, const std::vector<FileId>& files, const DirectoryTree& tree);
 export void

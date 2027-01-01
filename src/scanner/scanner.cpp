@@ -24,8 +24,7 @@ struct Scanner
     std::shared_mutex dir_mutex; // shared for reads/per-node writes, exclusive for push_back
     std::mutex guard; // exclusive for tree.files and tree.errors
     std::mutex arena_mutex;
-    std::atomic_int active_tasks{
-        0}; // counter of how many directory scans are currently in flight, we use to know when w are done scanning
+    std::atomic_int active_tasks{0}; // counter of how many directory scans are currently in flight
     std::atomic<DirectoryId> next_dir_id{0};
     std::atomic<FileId> next_file_id{0};
     std::function<void(DirectoryId)> submit_task;
@@ -196,14 +195,14 @@ void Scanner::scan_directory(DirectoryId id)
     active_tasks.notify_one();
 }
 
-auto Scanner::build(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree
+auto Scanner::scan(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree
 {
     // start time
-    tree.scan_started = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    auto start = std::chrono::steady_clock::now();
 
     auto finish = [&]() -> DirectoryTree
     {
-        tree.scan_finished = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        tree.scan_duration = std::chrono::steady_clock::now() - start;
         return std::move(tree);
     };
 
@@ -255,10 +254,10 @@ auto Scanner::build(const std::filesystem::path& root, std::size_t num_threads) 
 
 DirectoryTree build_tree(const std::filesystem::path& root)
 {
-    return Scanner{}.build(root, std::jthread::hardware_concurrency());
+    return Scanner{}.scan(root, std::jthread::hardware_concurrency());
 }
 
 DirectoryTree build_tree(const std::filesystem::path& root, std::size_t num_threads)
 {
-    return Scanner{}.build(root, num_threads);
+    return Scanner{}.scan(root, num_threads);
 }

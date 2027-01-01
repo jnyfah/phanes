@@ -76,9 +76,7 @@ export struct DirectoryTree
     std::deque<ErrorRecord> errors;
 
     std::vector<NameChar> file_names;
-
-    std::chrono::sys_time<std::chrono::seconds> scan_started;
-    std::chrono::sys_time<std::chrono::seconds> scan_finished;
+    std::chrono::steady_clock::duration scan_duration;
 };
 
 export inline auto name_view(const DirectoryTree& tree, const FileNode& file) -> NameView

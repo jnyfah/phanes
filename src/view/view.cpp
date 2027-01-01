@@ -45,9 +45,9 @@ std::string format_size(std::uint64_t bytes)
     return result;
 }
 
-std::string format_duration(std::chrono::seconds total)
+std::string format_duration(std::chrono::steady_clock::duration total)
 {
-    auto seconds_total = total.count();
+    auto seconds_total = std::chrono::duration_cast<std::chrono::seconds>(total).count();
 
     const auto days = seconds_total / 86400;
     seconds_total %= 86400;

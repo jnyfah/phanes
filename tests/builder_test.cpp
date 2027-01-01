@@ -255,14 +255,17 @@ TEST(BuildTree, UnreadableSubdirHasNoChildren)
 }
 
 // ============================================================
-// scan_started <= scan_finished
+// scan_duration is positive and no longer than the build_tree call
 // ============================================================
 
-TEST(BuildTree, ScanTimestampsAreOrdered)
+TEST(BuildTree, ScanDurationIsMeasured)
 {
     TempDir tmp;
+    const auto before = std::chrono::steady_clock::now();
     auto tree = build_tree(tmp.path);
-    EXPECT_LE(tree.scan_started, tree.scan_finished);
+    const auto elapsed = std::chrono::steady_clock::now() - before;
+    EXPECT_GT(tree.scan_duration, std::chrono::steady_clock::duration::zero());
+    EXPECT_LE(tree.scan_duration, elapsed);
 }
 
 // ============================================================
