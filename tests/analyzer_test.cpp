@@ -29,8 +29,7 @@ struct TreeBuilder
     TreeBuilder()
     {
         _now = now_sec();
-        tree.scan_started = _now;
-        tree.scan_finished = _now + std::chrono::seconds(1);
+        tree.scan_duration = std::chrono::seconds(1);
     }
 
     void add_root(std::filesystem::path path = "/test")
@@ -628,12 +627,11 @@ TEST(ComputeSummary, EmptyDirCountPassedThrough)
     EXPECT_EQ(report.total_empty_dir, 1u);
 }
 
-TEST(ComputeSummary, ScanDurationIsFinishedMinusStarted)
+TEST(ComputeSummary, ScanDurationComesFromTree)
 {
     TreeBuilder b;
     b.add_root();
-    b.tree.scan_started = b._now;
-    b.tree.scan_finished = b._now + std::chrono::seconds(42);
+    b.tree.scan_duration = std::chrono::seconds(42);
     auto tree = b.build();
     auto metrics = compute_directory_metrics(tree);
     auto fs = compute_file_stats(tree);

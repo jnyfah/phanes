@@ -23,7 +23,7 @@ export struct SummaryReport
     std::optional<FileId> largest_file;
     std::uintmax_t largest_file_size;
     std::size_t max_depth;
-    std::chrono::seconds total_duration;
+    std::chrono::steady_clock::duration total_duration;
     std::string max_depth_dir;
 };
 

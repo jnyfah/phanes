@@ -17,9 +17,9 @@ Module `core`, is the data model everything else is phrased in terms of. `Direct
 
 Module `parser`. `parse` turns `argv` into a `ParseResult`- a list of `Action`s. The set of flags lives in one `flag_table`; each `handle_*` maps a flag to its `Action`.
 
-### `builder/`
+### `scanner/`
 
-Turns a path into a `DirectoryTree`. `build_tree` is the entry point. It runs on a work-stealing thread pool: `ThreadPool` and `Worker` in the `builder:scheduler` partition (`scheduler.cpp`), one task per directory.
+Turns a path into a `DirectoryTree`. `build_tree` is the entry point. It runs on a work-stealing thread pool: `ThreadPool` and `Worker` in the `scanner:scheduler` partition (`scheduler.cpp`), one task per directory.
 
 `deque.cpp` (module `phanes_deque`) physically lives here but is a standalone utility: `LockFreeDeque`, a Chase–Lev work-stealing deque constrained to `DequeElement` values, with `EpochDomain` / `EpochGuard` handling safe memory reclamation. It backs both the scheduler and the duplicate scanner.
 
@@ -46,7 +46,7 @@ GoogleTest unit tests and a Google Benchmark suite; files mirror the module they
 ## Invariants
 
 - **The `DirectoryTree` is built once, then never mutated.** `build_tree` is the only writer; `analyzer`, `view`, and `executor` receive it `const`. This is what makes every report safe to run concurrently, and it is not obvious from any single file.
-- **The builder never opens file contents** — only metadata (size, timestamps). The duplicate scanner is the *only* code that reads bytes from files.
+- **The scanner never opens file contents** — only metadata (size, timestamps). The duplicate scanner is the *only* code that reads bytes from files.
 - **`analyzer` does no output and `view` does no computation.** Analyzers return plain results; `print_*` functions only format. Neither touches the other's concern.
 - **Nothing in `analyzer` names a platform I/O primitive.** It sees `Ring` only; there are no `io_uring` / `IoRing` symbols and no platform `#ifdef` in the scanner.
 - **`core` depends on nothing.** Every module points at it; it points back at none, so the dependency graph is acyclic.

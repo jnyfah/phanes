@@ -9,7 +9,7 @@
 #include <vector>
 
 import core;
-import builder;
+import scanner;
 import analyzer;
 import view;
 
@@ -118,8 +118,7 @@ make_synthetic_tree(std::size_t num_dirs, std::size_t files_per_dir, std::size_t
         ++did;
     }
 
-    tree.scan_started = now;
-    tree.scan_finished = now;
+    tree.scan_duration = std::chrono::seconds(1);
     return tree;
 }
 

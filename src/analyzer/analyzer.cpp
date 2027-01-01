@@ -48,7 +48,7 @@ compute_summary(const DirectoryTree& tree, const DirectoryMetrics& metrics, size
     sum.largest_file_size = fs.largest_file_size;
     sum.largest_file = fs.largest_file_id;
     sum.total_empty_dir = empty_dir;
-    sum.total_duration = tree.scan_finished - tree.scan_started;
+    sum.total_duration = tree.scan_duration;
 
     auto max_depth_itr = std::ranges::max_element(metrics.depth);
     sum.max_depth = *max_depth_itr;

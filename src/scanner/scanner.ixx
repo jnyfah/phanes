@@ -2,7 +2,7 @@ module;
 
 #include <filesystem>
 
-export module builder;
+export module scanner;
 
 import core;
 

@@ -12,9 +12,9 @@ target_sources(phanes_core
     FILE_SET CXX_MODULES
     FILES
       core/core.ixx
-      builder/builder.ixx
-      builder/scheduler.cpp
-      builder/deque.cpp
+      scanner/scanner.ixx
+      scanner/scheduler.cpp
+      scanner/deque.cpp
       analyzer/analyzer.ixx
       analyzer/hasher.cpp
       parser/parser.ixx
@@ -22,7 +22,7 @@ target_sources(phanes_core
       view/executor.ixx
       ${PHANES_IO_BACKEND}
   PRIVATE
-      builder/builder.cpp
+      scanner/scanner.cpp
       analyzer/analyzer.cpp
       analyzer/duplicates.cpp
       parser/parser.cpp

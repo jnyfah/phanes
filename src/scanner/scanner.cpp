@@ -9,13 +9,13 @@ module;
 #include <thread>
 #include <vector>
 
-module builder;
+module scanner;
 
 import :scheduler;
 
 struct Scanner
 {
-    auto build(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree;
+    auto scan(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree;
 
   private:
     void scan_directory(DirectoryId id);
@@ -24,8 +24,7 @@ struct Scanner
     std::shared_mutex dir_mutex; // shared for reads/per-node writes, exclusive for push_back
     std::mutex guard; // exclusive for tree.files and tree.errors
     std::mutex arena_mutex;
-    std::atomic_int active_tasks{
-        0}; // counter of how many directory scans are currently in flight, we use to know when w are done scanning
+    std::atomic_int active_tasks{0}; // counter of how many directory scans are currently in flight
     std::atomic<DirectoryId> next_dir_id{0};
     std::atomic<FileId> next_file_id{0};
     std::function<void(DirectoryId)> submit_task;
@@ -39,11 +38,16 @@ void Scanner::scan_directory(DirectoryId id)
         return tree.directories[id].path;
     }();
 
-    // this variables will be local to each thread
-    std::vector<DirectoryNode> local_dirs;
-    std::vector<FileNode> local_files;
-    std::vector<ErrorRecord> local_errors;
-    std::vector<NameChar> local_arena;
+    // this variables are local to each thread
+    thread_local std::vector<DirectoryNode> local_dirs;
+    thread_local std::vector<FileNode> local_files;
+    thread_local std::vector<ErrorRecord> local_errors;
+    thread_local std::vector<NameChar> local_arena;
+
+    local_dirs.clear();
+    local_files.clear();
+    local_errors.clear();
+    local_arena.clear();
 
     std::error_code type_ec, size_ec, time_ec, itr_ec;
 
@@ -130,11 +134,12 @@ void Scanner::scan_directory(DirectoryId id)
     // flush all subdir, one lock acquisition per directory scan
     if (!local_dirs.empty())
     {
-        active_tasks.fetch_add(static_cast<int>(local_dirs.size()), std::memory_order_release);
+        active_tasks.fetch_add(static_cast<int>(local_dirs.size()), std::memory_order_relaxed);
         std::vector<DirectoryId> new_dir_ids;
         new_dir_ids.reserve(local_dirs.size());
         {
             std::unique_lock lock(dir_mutex);
+            tree.directories[id].subdirs.reserve(local_dirs.size());
             for (auto& dir : local_dirs)
             {
                 DirectoryId dirId = next_dir_id.fetch_add(1, std::memory_order_relaxed);
@@ -183,27 +188,26 @@ void Scanner::scan_directory(DirectoryId id)
     if (!local_file_ids.empty())
     {
         std::shared_lock lock(dir_mutex);
-        for (FileId fid : local_file_ids)
-        {
-            tree.directories[id].files.push_back(fid);
-        }
+        tree.directories[id].files.insert(tree.directories[id].files.end(),
+                                          local_file_ids.begin(),
+                                          local_file_ids.end());
     }
 
-    local_arena.clear();
-
     // a writes before this should be visible since we use this to determine if we are done scanning
-    active_tasks.fetch_sub(1, std::memory_order_acq_rel);
-    active_tasks.notify_one();
+    if (active_tasks.fetch_sub(1, std::memory_order_release) == 1)
+    {
+        active_tasks.notify_one();
+    }
 }
 
-auto Scanner::build(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree
+auto Scanner::scan(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree
 {
     // start time
-    tree.scan_started = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    auto start = std::chrono::steady_clock::now();
 
     auto finish = [&]() -> DirectoryTree
     {
-        tree.scan_finished = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        tree.scan_duration = std::chrono::steady_clock::now() - start;
         return std::move(tree);
     };
 
@@ -236,16 +240,19 @@ auto Scanner::build(const std::filesystem::path& root, std::size_t num_threads) 
     tree.directories.push_back(root_node);
     tree.root = root_node.id;
 
-    active_tasks.fetch_add(1, std::memory_order_release);
+    active_tasks.fetch_add(1, std::memory_order_relaxed);
 
     ThreadPool pool([this](DirectoryId id) { scan_directory(id); }, num_threads);
+
+    // initialize function that sub threads would use
     submit_task = [&pool](DirectoryId id) { pool.submit(id); };
+
     pool.start(tree.root.value());
 
     // main thread sleeps until there is a fetch sub, wakes up to check if we are done scanning
     int expected;
-    // pairs with the release on fetch sub
-    while ((expected = active_tasks.load(std::memory_order_acquire)) != 0)
+    // pairs with the release on the fetch sub
+    while ((expected = active_tasks.load(std::memory_order_relaxed)) != 0)
     {
         active_tasks.wait(expected);
     }
@@ -255,10 +262,10 @@ auto Scanner::build(const std::filesystem::path& root, std::size_t num_threads) 
 
 DirectoryTree build_tree(const std::filesystem::path& root)
 {
-    return Scanner{}.build(root, std::jthread::hardware_concurrency());
+    return Scanner{}.scan(root, std::jthread::hardware_concurrency());
 }
 
 DirectoryTree build_tree(const std::filesystem::path& root, std::size_t num_threads)
 {
-    return Scanner{}.build(root, num_threads);
+    return Scanner{}.scan(root, num_threads);
 }
