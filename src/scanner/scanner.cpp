@@ -88,7 +88,7 @@ void Scanner::scan_directory(DirectoryId id)
         {
             // native() is already in NameChar's encoding (wchar_t on Windows, char on
             // POSIX), so this is a plain copy into the arena, no conversion needed.
-            auto getRef = [&](std::string_view name)
+            auto getRef = [&](const std::filesystem::path::string_type& name)
             {
                 NameRef ref{static_cast<std::uint32_t>(local_arena.size()), static_cast<std::uint32_t>(name.size())};
                 local_arena.insert(local_arena.end(), name.begin(), name.end());
@@ -97,13 +97,9 @@ void Scanner::scan_directory(DirectoryId id)
 
             const bool is_symlink = status.type() == std::filesystem::file_type::symlink;
 
-            const auto& native = entry.path().native();
-            auto pos = native.find_last_of("/\\");
-            std::string_view name = (pos == std::string::npos) ? native : std::string_view(native).substr(pos + 1);
-
             FileNode file{};
             file.parent = id;
-            file.name = getRef(name);
+            file.name = getRef(entry.path().filename().native());
             file.is_symlink = is_symlink;
 
             if (!is_symlink)
