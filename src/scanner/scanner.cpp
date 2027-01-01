@@ -15,7 +15,7 @@ import :scheduler;
 
 struct Scanner
 {
-    auto build(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree;
+    auto scan(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree;
 
   private:
     void scan_directory(DirectoryId id);
@@ -38,11 +38,16 @@ void Scanner::scan_directory(DirectoryId id)
         return tree.directories[id].path;
     }();
 
-    // this variables will be local to each thread
-    std::vector<DirectoryNode> local_dirs;
-    std::vector<FileNode> local_files;
-    std::vector<ErrorRecord> local_errors;
-    std::vector<NameChar> local_arena;
+    // this variables are local to each thread
+    thread_local std::vector<DirectoryNode> local_dirs;
+    thread_local std::vector<FileNode> local_files;
+    thread_local std::vector<ErrorRecord> local_errors;
+    thread_local std::vector<NameChar> local_arena;
+
+    local_dirs.clear();
+    local_files.clear();
+    local_errors.clear();
+    local_arena.clear();
 
     std::error_code type_ec, size_ec, time_ec, itr_ec;
 
@@ -83,7 +88,7 @@ void Scanner::scan_directory(DirectoryId id)
         {
             // native() is already in NameChar's encoding (wchar_t on Windows, char on
             // POSIX), so this is a plain copy into the arena, no conversion needed.
-            auto getRef = [&](const std::filesystem::path::string_type& name)
+            auto getRef = [&](std::string_view name)
             {
                 NameRef ref{static_cast<std::uint32_t>(local_arena.size()), static_cast<std::uint32_t>(name.size())};
                 local_arena.insert(local_arena.end(), name.begin(), name.end());
@@ -92,9 +97,13 @@ void Scanner::scan_directory(DirectoryId id)
 
             const bool is_symlink = status.type() == std::filesystem::file_type::symlink;
 
+            const auto& native = entry.path().native();
+            auto pos = native.find_last_of("/\\");
+            std::string_view name = (pos == std::string::npos) ? native : std::string_view(native).substr(pos + 1);
+
             FileNode file{};
             file.parent = id;
-            file.name = getRef(entry.path().filename().native());
+            file.name = getRef(name);
             file.is_symlink = is_symlink;
 
             if (!is_symlink)
@@ -129,11 +138,12 @@ void Scanner::scan_directory(DirectoryId id)
     // flush all subdir, one lock acquisition per directory scan
     if (!local_dirs.empty())
     {
-        active_tasks.fetch_add(static_cast<int>(local_dirs.size()), std::memory_order_release);
+        active_tasks.fetch_add(static_cast<int>(local_dirs.size()), std::memory_order_relaxed);
         std::vector<DirectoryId> new_dir_ids;
         new_dir_ids.reserve(local_dirs.size());
         {
             std::unique_lock lock(dir_mutex);
+            tree.directories[id].subdirs.reserve(local_dirs.size());
             for (auto& dir : local_dirs)
             {
                 DirectoryId dirId = next_dir_id.fetch_add(1, std::memory_order_relaxed);
@@ -182,17 +192,16 @@ void Scanner::scan_directory(DirectoryId id)
     if (!local_file_ids.empty())
     {
         std::shared_lock lock(dir_mutex);
-        for (FileId fid : local_file_ids)
-        {
-            tree.directories[id].files.push_back(fid);
-        }
+        tree.directories[id].files.insert(tree.directories[id].files.end(),
+                                          local_file_ids.begin(),
+                                          local_file_ids.end());
     }
 
-    local_arena.clear();
-
     // a writes before this should be visible since we use this to determine if we are done scanning
-    active_tasks.fetch_sub(1, std::memory_order_acq_rel);
-    active_tasks.notify_one();
+    if (active_tasks.fetch_sub(1, std::memory_order_release) == 1)
+    {
+        active_tasks.notify_one();
+    }
 }
 
 auto Scanner::scan(const std::filesystem::path& root, std::size_t num_threads) -> DirectoryTree
@@ -235,16 +244,19 @@ auto Scanner::scan(const std::filesystem::path& root, std::size_t num_threads) -
     tree.directories.push_back(root_node);
     tree.root = root_node.id;
 
-    active_tasks.fetch_add(1, std::memory_order_release);
+    active_tasks.fetch_add(1, std::memory_order_relaxed);
 
     ThreadPool pool([this](DirectoryId id) { scan_directory(id); }, num_threads);
+
+    // initialize function that sub threads would use
     submit_task = [&pool](DirectoryId id) { pool.submit(id); };
+
     pool.start(tree.root.value());
 
     // main thread sleeps until there is a fetch sub, wakes up to check if we are done scanning
     int expected;
-    // pairs with the release on fetch sub
-    while ((expected = active_tasks.load(std::memory_order_acquire)) != 0)
+    // pairs with the release on the fetch sub
+    while ((expected = active_tasks.load(std::memory_order_relaxed)) != 0)
     {
         active_tasks.wait(expected);
     }
